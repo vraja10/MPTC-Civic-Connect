@@ -29,7 +29,7 @@ def client():
     if os.path.exists(db_path):
         os.remove(db_path)
     if os.path.exists(upload_dir):
-        shutil.rmtree(upload_dir)
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 def test_public_home_hides_candidate_names_and_shows_image_upload(client):
@@ -77,6 +77,17 @@ def test_public_issue_submission_with_image_routes_by_ward_and_tracks(client):
     img_resp = client.get(img_url)
     assert img_resp.status_code == 200
     assert b"fakepngdata" in img_resp.data
+    img_resp.close()
+
+    # Simulate ephemeral filesystem wipe (Render free tier / Vercel) and verify DB fallback
+    filename = img_url.split("/uploads/", 1)[1]
+    for root, _dirs, files in os.walk(tempfile.gettempdir()):
+        if filename in files and os.path.basename(root).startswith("mptc_uploads_"):
+            os.remove(os.path.join(root, filename))
+    db_img_resp = client.get(img_url)
+    assert db_img_resp.status_code == 200
+    assert b"fakepngdata" in db_img_resp.data
+    db_img_resp.close()
 
     # Reject unsupported file types
     bad_resp = client.post(

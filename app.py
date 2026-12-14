@@ -1,5 +1,7 @@
+import base64
 import csv
 import io
+import mimetypes
 import os
 import re
 import sqlite3
@@ -23,6 +25,13 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
+
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:
+    psycopg = None
+    dict_row = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB_PATH = os.path.join(BASE_DIR, "mptc_portal.db")
@@ -80,25 +89,70 @@ def parse_wards_list(wards_text: str) -> list[str]:
     return tokens
 
 
+class DBConnection:
+    """Unified thin wrapper supporting both SQLite and PostgreSQL (psycopg)."""
+
+    def __init__(self, conn, is_postgres: bool = False):
+        self.conn = conn
+        self.is_postgres = is_postgres
+
+    def _adapt_sql(self, sql: str) -> str:
+        return sql.replace("?", "%s") if self.is_postgres else sql
+
+    def execute(self, sql: str, params=()):
+        return self.conn.execute(self._adapt_sql(sql), params)
+
+    def insert_returning_id(self, sql: str, params=()) -> int:
+        if self.is_postgres:
+            cur = self.conn.execute(self._adapt_sql(sql) + " RETURNING id", params)
+            return cur.fetchone()["id"]
+        cur = self.conn.execute(sql, params)
+        return cur.lastrowid
+
+    def commit(self) -> None:
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
+    env_db_url = os.environ.get("DATABASE_URL", "").strip()
+    if env_db_url.startswith("postgres://"):
+        env_db_url = "postgresql://" + env_db_url[len("postgres://") :]
+
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "mptc-civic-portal-dev-secret-2026"),
         DATABASE=os.environ.get("MPTC_DB_PATH", DEFAULT_DB_PATH),
+        DATABASE_URL=env_db_url,
         UPLOAD_FOLDER=os.environ.get("MPTC_UPLOAD_FOLDER", DEFAULT_UPLOAD_FOLDER),
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,
         SEED_DEMO_DATA=True,
     )
     if test_config:
         app.config.update(test_config)
-    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+        if "DATABASE" in test_config and "DATABASE_URL" not in test_config:
+            app.config["DATABASE_URL"] = ""
 
-    def get_db() -> sqlite3.Connection:
+    try:
+        os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+    except OSError:
+        pass
+
+    def get_db() -> DBConnection:
         if "db" not in g:
-            conn = sqlite3.connect(app.config["DATABASE"])
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys = ON")
-            g.db = conn
+            db_url = app.config.get("DATABASE_URL", "")
+            if db_url:
+                if psycopg is None:
+                    raise RuntimeError("psycopg is required for PostgreSQL DATABASE_URL.")
+                conn = psycopg.connect(db_url, row_factory=dict_row)
+                g.db = DBConnection(conn, is_postgres=True)
+            else:
+                conn = sqlite3.connect(app.config["DATABASE"])
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA foreign_keys = ON")
+                g.db = DBConnection(conn, is_postgres=False)
         return g.db
 
     @app.teardown_appcontext
@@ -109,10 +163,11 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     def init_db() -> None:
         db = get_db()
-        db.executescript(
-            """
+        id_col = "SERIAL PRIMARY KEY" if db.is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        db.execute(
+            f"""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {id_col},
                 username TEXT UNIQUE NOT NULL,
                 email TEXT UNIQUE,
                 password_hash TEXT NOT NULL,
@@ -125,10 +180,13 @@ def create_app(test_config: dict | None = None) -> Flask:
                 party_or_affiliation TEXT DEFAULT '',
                 is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
-            );
-
+            )
+            """
+        )
+        db.execute(
+            f"""
             CREATE TABLE IF NOT EXISTS issues (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {id_col},
                 reference_id TEXT UNIQUE NOT NULL,
                 citizen_name TEXT DEFAULT 'Anonymous Citizen',
                 citizen_phone TEXT DEFAULT '',
@@ -144,17 +202,24 @@ def create_app(test_config: dict | None = None) -> Flask:
                 candidate_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
                 remarks TEXT DEFAULT '',
                 image_filename TEXT DEFAULT '',
+                image_data TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
-            );
+            )
             """
         )
-        cols = {
-            row["name"]
-            for row in db.execute("PRAGMA table_info(issues)").fetchall()
-        }
-        if "image_filename" not in cols:
-            db.execute("ALTER TABLE issues ADD COLUMN image_filename TEXT DEFAULT ''")
+        if db.is_postgres:
+            db.execute("ALTER TABLE issues ADD COLUMN IF NOT EXISTS image_filename TEXT DEFAULT ''")
+            db.execute("ALTER TABLE issues ADD COLUMN IF NOT EXISTS image_data TEXT DEFAULT ''")
+        else:
+            cols = {
+                row["name"]
+                for row in db.execute("PRAGMA table_info(issues)").fetchall()
+            }
+            if "image_filename" not in cols:
+                db.execute("ALTER TABLE issues ADD COLUMN image_filename TEXT DEFAULT ''")
+            if "image_data" not in cols:
+                db.execute("ALTER TABLE issues ADD COLUMN image_data TEXT DEFAULT ''")
         db.commit()
         if app.config.get("SEED_DEMO_DATA", True):
             seed_demo_data(db)
@@ -223,7 +288,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
         candidate_ids: list[int] = []
         for uname, email, pwhash, fname, cnum, const, wards, phone, party in demo_candidates:
-            cur = db.execute(
+            cid = db.insert_returning_id(
                 """
                 INSERT INTO users (
                     username, email, password_hash, role, full_name,
@@ -233,7 +298,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 """,
                 (uname, email, pwhash, fname, cnum, const, wards, phone, party, now),
             )
-            candidate_ids.append(cur.lastrowid)
+            candidate_ids.append(cid)
 
         demo_issues = [
             ("MPTC-2026-0001", "Anitha Rao", "9876501111", "1", "Road No. 4", "Roads", "Deep potholes near primary school", "Large potholes causing two-wheeler accidents during evening commute.", "High", "Pending", candidate_ids[0], "Scheduled site inspection with municipal engineer."),
@@ -459,7 +524,19 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.route("/uploads/<path:filename>", methods=["GET"])
     def uploaded_file(filename: str):
-        return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
+        safe_name = os.path.basename(filename)
+        disk_path = os.path.join(app.config["UPLOAD_FOLDER"], safe_name)
+        if os.path.isfile(disk_path):
+            return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+        db = get_db()
+        row = db.execute(
+            "SELECT image_data FROM issues WHERE image_filename = ? LIMIT 1",
+            (safe_name,),
+        ).fetchone()
+        if not row or not row["image_data"]:
+            abort(404)
+        mime_type = mimetypes.guess_type(safe_name)[0] or "image/png"
+        return Response(base64.b64decode(row["image_data"]), mimetype=mime_type)
 
     @app.route("/", methods=["GET"])
     def index():
@@ -518,11 +595,18 @@ def create_app(test_config: dict | None = None) -> Flask:
         candidate_id = find_matching_candidate_id(db, ward_number)
         ref_id = generate_reference_id(db)
         saved_image = ""
+        image_data_b64 = ""
         if image_file and image_file.filename:
             clean_name = secure_filename(image_file.filename)
             ext = clean_name.rsplit(".", 1)[1].lower()
             saved_image = f"{ref_id}_{uuid.uuid4().hex[:8]}.{ext}"
-            image_file.save(os.path.join(app.config["UPLOAD_FOLDER"], saved_image))
+            raw_bytes = image_file.read()
+            image_data_b64 = base64.b64encode(raw_bytes).decode("ascii")
+            try:
+                with open(os.path.join(app.config["UPLOAD_FOLDER"], saved_image), "wb") as f:
+                    f.write(raw_bytes)
+            except OSError:
+                pass
 
         now = utc_now_str()
         db.execute(
@@ -530,8 +614,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             INSERT INTO issues (
                 reference_id, citizen_name, citizen_phone, ward_number,
                 road_number, department, title, description, priority,
-                status, candidate_id, remarks, image_filename, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, '', ?, ?, ?)
+                status, candidate_id, remarks, image_filename, image_data, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, '', ?, ?, ?, ?)
             """,
             (
                 ref_id,
@@ -545,6 +629,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 priority,
                 candidate_id,
                 saved_image,
+                image_data_b64,
                 now,
                 now,
             ),
@@ -700,7 +785,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
             normalized_wards = ", ".join(parse_wards_list(wards_covered)) or wards_covered
             now = utc_now_str()
-            cur = db.execute(
+            new_cid = db.insert_returning_id(
                 """
                 INSERT INTO users (
                     username, email, password_hash, role, full_name,
@@ -721,7 +806,6 @@ def create_app(test_config: dict | None = None) -> Flask:
                     now,
                 ),
             )
-            new_cid = cur.lastrowid
 
             # Auto-link unassigned issues whose ward matches this candidate
             for ward_token in parse_wards_list(normalized_wards):
