@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}MPD Admin Dashboard — MPTC Civic Connect{% endblock %}
+
+{% block content %}
+<section class="candidate-banner card admin-banner">
+    <div class="banner-left">
+        <div class="banner-badges">
+            <span class="pill-tag">MPTC Municipal Command</span>
+            <span class="cand-num-badge large">Administrator Portal</span>
+        </div>
+        <h1>Municipality Overview &amp; MPTC Coordination</h1>
+        <p class="muted">
+            Monitor department problems across all wards, manage registered MPTC candidates, and oversee issue
+            resolution.
+        </p>
+    </div>
+    <div class="banner-actions">
+        <a href="{{ url_for('admin_export_csv', **filters) }}" class="btn btn-outline">Export All CSV</a>
+        <a href="{{ url_for('register_candidate') }}" class="btn btn-primary">+ Register Candidate</a>
+    </div>
+</section>
+
+<section class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Total Municipal Issues</span>
+        <strong class="kpi-value">{{ analytics.total }}</strong>
+        <small class="muted">Across {{ candidates|length }} MPTC candidates</small>
+    </div>
+    <div class="kpi-card kpi-pending">
+        <span class="kpi-label">Pending</span>
+        <strong class="kpi-value">{{ analytics.pending }}</strong>
+        <small class="muted">Needs attention</small>
+    </div>
+    <div class="kpi-card kpi-progress">
+        <span class="kpi-label">In Progress</span>
+        <strong class="kpi-value">{{ analytics.in_progress }}</strong>
+        <small class="muted">Field teams working</small>
+    </div>
+    <div class="kpi-card kpi-resolved">
+        <span class="kpi-label">Resolved</span>
+        <strong class="kpi-value">{{ analytics.resolved }}</strong>
+        <small class="muted">{{ analytics.resolution_rate }}% overall resolved</small>
+    </div>
+</section>
+
+<section class="insight-banner">
+    <div>
+        <strong>Municipal Hotspot Summary:</strong>
+        Top reported department is <strong>{{ analytics.top_department }}</strong> ({{ analytics.top_department_count }}
+        issues).
+        Highest reporting ward is <strong>{{ analytics.top_ward }}</strong> ({{ analytics.top_ward_count }} issues).
+    </div>
+</section>
+
+<section class="charts-grid-3">
+    <div class="card">
+        <div class="card-header">
+            <h3>Department Issue Graph</h3>
+            <p class="muted">All 7 civic departments</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="adminDeptChart" height="240"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3>Status Breakdown</h3>
+            <p class="muted">Municipality resolution progress</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="adminStatusChart" height="240"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3>Issues by MPTC Candidate</h3>
+            <p class="muted">Workload per candidate area</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="adminCandChart" height="240"></canvas>
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <h3>Registered MPTC Candidates ({{ candidates|length }})</h3>
+        <p class="muted">Candidate names, numbers, covered wards, and status</p>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Candidate Name &amp; No.</th>
+                    <th>Constituency &amp; Wards</th>
+                    <th>Contact &amp; Affiliation</th>
+                    <th>Issues Summary</th>
+                    <th>Account Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cand in candidates %}
+                <tr>
+                    <td>
+                        <strong>{{ cand['full_name'] }}</strong>
+                        <span class="cand-num-badge">{{ cand['candidate_number'] }}</span>
+                        <br><small class="muted">@{{ cand['username'] }}</small>
+                    </td>
+                    <td>
+                        {{ cand['constituency'] }}
+                        <br><small class="muted">Wards: {{ cand['wards_covered'] }}</small>
+                    </td>
+                    <td>
+                        {{ cand['phone'] or '-' }}
+                        <br><small class="muted">{{ cand['party_or_affiliation'] }}</small>
+                    </td>
+                    <td>
+                        <strong>{{ cand['total_issues'] }}</strong> total &bull;
+                        <span class="text-danger">{{ cand['pending_issues'] or 0 }} pending</span> &bull;
+                        <span class="text-success">{{ cand['resolved_issues'] or 0 }} resolved</span>
+                    </td>
+                    <td>
+                        {% if cand['is_active'] %}
+                        <span class="badge badge-status status-resolved">Active</span>
+                        {% else %}
+                        <span class="badge badge-status status-pending">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <form action="{{ url_for('admin_toggle_candidate', candidate_id=cand['id']) }}" method="post">
+                            <button type="submit" class="btn btn-outline btn-xs">
+                                {{ 'Deactivate' if cand['is_active'] else 'Activate' }}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center muted">No candidates registered yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <h3>All Municipality Issues ({{ issues|length }})</h3>
+        <p class="muted">Filter, assign MPTC candidate, update status, and record admin remarks</p>
+    </div>
+
+    <form action="{{ url_for('admin_dashboard') }}" method="get" class="filter-bar">
+        <input type="text" name="q" value="{{ filters.q }}" placeholder="Search ref ID, road, title...">
+        <select name="department">
+            <option value="">All Departments</option>
+            {% for dept in departments %}
+            <option value="{{ dept }}" {% if filters.department==dept %}selected{% endif %}>{{ dept }}</option>
+            {% endfor %}
+        </select>
+        <select name="status">
+            <option value="">All Statuses</option>
+            {% for st in statuses %}
+            <option value="{{ st }}" {% if filters.status==st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+        </select>
+        <select name="candidate_id">
+            <option value="">All Candidates</option>
+            {% for cand in candidates %}
+            <option value="{{ cand['id'] }}" {% if filters.candidate_id|string==cand['id']|string %}selected{% endif %}>
+                {{ cand['full_name'] }} ({{ cand['candidate_number'] }})
+            </option>
+            {% endfor %}
+        </select>
+        <input type="text" name="ward" value="{{ filters.ward }}" placeholder="Ward #">
+        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+        <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline btn-sm">Reset</a>
+    </form>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ref &amp; Ward</th>
+                    <th>Department &amp; Priority</th>
+                    <th>Problem Details</th>
+                    <th>Assign Candidate &amp; Update Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in issues %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('track_issue', ref=item['reference_id']) }}" class="ref-link">
+                            {{ item['reference_id'] }}
+                        </a>
+                        <br><strong>Ward {{ item['ward_number'] }}</strong>
+                        <br><small class="muted">{{ item['road_number'] }}</small>
+                    </td>
+                    <td>
+                        <span class="badge badge-dept">{{ item['department'] }}</span>
+                        <br><br>
+                        <span class="badge badge-priority priority-{{ item['priority']|lower }}">{{ item['priority']
+                            }}</span>
+                        <br><br>
+                        <span class="badge badge-status status-{{ item['status']|lower|replace(' ', '-') }}">{{
+                            item['status'] }}</span>
+                    </td>
+                    <td class="issue-cell">
+                        <strong>{{ item['title'] }}</strong>
+                        <p class="muted small-desc">{{ item['description'] }}</p>
+                        {% if item['image_filename'] %}
+                        <div class="table-photo-wrap">
+                            <a href="{{ url_for('uploaded_file', filename=item['image_filename']) }}" target="_blank"
+                                rel="noopener">
+                                <img src="{{ url_for('uploaded_file', filename=item['image_filename']) }}"
+                                    alt="Problem photo" class="issue-thumb">
+                            </a>
+                        </div>
+                        {% endif %}
+                        <small class="muted">Citizen: {{ item['citizen_name'] }}</small>
+                    </td>
+                    <td class="action-cell">
+                        <form action="{{ url_for('admin_update_issue', issue_id=item['id']) }}" method="post"
+                            class="row-update-form">
+                            <select name="candidate_id">
+                                <option value="">Unassigned</option>
+                                {% for cand in candidates %}
+                                <option value="{{ cand['id'] }}" {% if item['candidate_id']==cand['id'] %}selected{%
+                                    endif %}>
+                                    {{ cand['full_name'] }} ({{ cand['candidate_number'] }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <select name="status">
+                                {% for st in statuses %}
+                                <option value="{{ st }}" {% if item['status']==st %}selected{% endif %}>{{ st }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <input type="text" name="remarks" value="{{ item['remarks'] }}"
+                                placeholder="Admin remarks...">
+                            <button type="submit" class="btn btn-secondary btn-xs">Update</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" class="text-center muted">No issues found matching your filters.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const adminDeptData = {
+        labels: {{ analytics.department_labels | tojson }},
+    values: { { analytics.department_values | tojson } },
+    colors: { { analytics.department_colors | tojson } }
+    };
+    const adminStatusData = {
+        labels: {{ analytics.status_labels | tojson }},
+    values: { { analytics.status_values | tojson } },
+    colors: ["#DA3925", "#FFFF00", "#2F5C2F"]
+    };
+    const adminCandData = {
+        labels: {{ cand_chart_labels | tojson }},
+    values: { { cand_chart_values | tojson } },
+    colors: "#2F5C2F"
+    };
+
+    window.addEventListener("DOMContentLoaded", () => {
+        renderBarChart("adminDeptChart", adminDeptData, { horizontal: true });
+        renderDonutChart("adminStatusChart", adminStatusData);
+        renderBarChart("adminCandChart", adminCandData, { horizontal: false });
+    });
+</script>
+{% endblock %}

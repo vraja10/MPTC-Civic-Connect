@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Report Municipal Issue — MPTC Civic Connect{% endblock %}
+
+{% block content %}
+<section class="hero-banner">
+    <div class="hero-copy">
+        <span class="pill-tag">MPTC Standard Civic Intake</span>
+        <h1>Report Ward &amp; Road Problems Directly to Your MPTC Area</h1>
+        <p>
+            Every citizen can submit local infrastructure issues by Ward Number, Road Number, Department, and Photo.
+            Reports are automatically routed to the matching ward representative and monitored by municipal
+            administrators.
+        </p>
+        <div class="hero-stats">
+            <div class="mini-stat">
+                <strong>{{ analytics.total }}</strong>
+                <span>Issues Collected</span>
+            </div>
+            <div class="mini-stat">
+                <strong>{{ analytics.resolved }}</strong>
+                <span>Resolved ({{ analytics.resolution_rate }}%)</span>
+            </div>
+            <div class="mini-stat">
+                <strong>{{ active_candidate_count }}</strong>
+                <span>Registered MPTC Accounts</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="hero-quick-track card">
+        <h3>Quick Status Check</h3>
+        <p class="muted">Already submitted a civic problem? Enter your Reference ID.</p>
+        <form action="{{ url_for('track_issue') }}" method="get" class="track-inline-form">
+            <input type="text" name="ref" placeholder="e.g. MPTC-2026-0001" required>
+            <button type="submit" class="btn btn-secondary">Track</button>
+        </form>
+        <div class="dept-pills-preview">
+            <span class="dept-chip">Roads</span>
+            <span class="dept-chip">Electricity</span>
+            <span class="dept-chip">Drainage</span>
+            <span class="dept-chip">Water Supply</span>
+            <span class="dept-chip">Street Lights</span>
+            <span class="dept-chip">Garbage Collection</span>
+            <span class="dept-chip">Others</span>
+        </div>
+    </div>
+</section>
+
+<section class="grid-two-asymmetric">
+    <div class="card form-card" id="submit-form">
+        <div class="card-header">
+            <h2>Citizen Problem Submission Form</h2>
+            <p class="muted">No login required. Your report is automatically routed by Ward Number.</p>
+        </div>
+
+        <form action="{{ url_for('submit_issue') }}" method="post" enctype="multipart/form-data" class="issue-form">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="ward_number">Ward Number <span class="req">*</span></label>
+                    <input type="text" id="ward_number" name="ward_number" placeholder="e.g. 1, 2, 5" required>
+                </div>
+                <div class="form-group">
+                    <label for="road_number">Road Number / Street Name <span class="req">*</span></label>
+                    <input type="text" id="road_number" name="road_number"
+                        placeholder="e.g. Road No. 4 or Main Cross Road" required>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="department">Department Category <span class="req">*</span></label>
+                    <select id="department" name="department" required>
+                        <option value="">-- Select Department --</option>
+                        {% for dept in departments %}
+                        <option value="{{ dept }}">{{ dept }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="priority">Urgency Level</label>
+                    <select id="priority" name="priority">
+                        {% for p in priorities %}
+                        <option value="{{ p }}" {% if p=='Medium' %}selected{% endif %}>{{ p }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="title">Issue Summary / Headline</label>
+                <input type="text" id="title" name="title"
+                    placeholder="Short summary (e.g. Street light pole not working near school)">
+            </div>
+
+            <div class="form-group">
+                <label for="description">Describe the Problem <span class="req">*</span></label>
+                <textarea id="description" name="description" rows="4"
+                    placeholder="Type the exact location, severity, and how long this problem has existed..."
+                    required></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="problem_image">Upload Problem Photo (Optional, Max 5 MB)</label>
+                <input type="file" id="problem_image" name="problem_image"
+                    accept="image/png,image/jpeg,image/webp,image/gif" onchange="previewProblemImage(this)">
+                <div id="image-preview-wrap" class="image-preview-wrap" style="display: none;">
+                    <img id="image-preview" src="" alt="Problem photo preview">
+                    <button type="button" class="btn btn-outline btn-xs" onclick="clearProblemImage()">Remove
+                        Photo</button>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="citizen_name">Your Name (Optional)</label>
+                    <input type="text" id="citizen_name" name="citizen_name" placeholder="Citizen name">
+                </div>
+                <div class="form-group">
+                    <label for="citizen_phone">Mobile Number (Optional)</label>
+                    <input type="text" id="citizen_phone" name="citizen_phone" placeholder="For resolution updates">
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+                Submit Issue to MPTC Portal
+            </button>
+        </form>
+    </div>
+
+    <div class="side-stack">
+        <div class="card">
+            <div class="card-header">
+                <h3>Department Issue Pulse</h3>
+                <p class="muted">Live municipal problem breakdown across departments</p>
+            </div>
+            <div class="chart-box">
+                <canvas id="publicDeptChart" height="250"></canvas>
+            </div>
+            <div class="insight-strip">
+                <div>
+                    <span class="muted">Top Problem Dept:</span>
+                    <strong>{{ analytics.top_department }} ({{ analytics.top_department_count }})</strong>
+                </div>
+                <div>
+                    <span class="muted">Most Active Ward:</span>
+                    <strong>{{ analytics.top_ward }} ({{ analytics.top_ward_count }})</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3>How Ward Routing Works</h3>
+                <p class="muted">Simple 3-step civic resolution workflow</p>
+            </div>
+            <div class="guide-steps">
+                <div class="guide-step">
+                    <span class="step-num">1</span>
+                    <div>
+                        <strong>Enter Ward, Road &amp; Photo</strong>
+                        <p class="muted">Fill in your Ward Number, Road Number, Department, issue details, and attach a
+                            photo of the problem.</p>
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <span class="step-num">2</span>
+                    <div>
+                        <strong>Automatic Ward Routing</strong>
+                        <p class="muted">Your report is routed directly to your ward's MPTC dashboard and the municipal
+                            admin desk.</p>
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <span class="step-num">3</span>
+                    <div>
+                        <strong>Track With Reference ID</strong>
+                        <p class="muted">Save your Reference ID to monitor Pending, In Progress, and Resolved updates
+                            anytime.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const publicDeptData = {
+        labels: {{ analytics.department_labels | tojson }},
+    values: { { analytics.department_values | tojson } },
+    colors: { { analytics.department_colors | tojson } }
+    };
+    window.addEventListener("DOMContentLoaded", () => {
+        renderBarChart("publicDeptChart", publicDeptData, { horizontal: true });
+    });
+
+    function previewProblemImage(input) {
+        const wrap = document.getElementById("image-preview-wrap");
+        const img = document.getElementById("image-preview");
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                img.src = e.target.result;
+                wrap.style.display = "flex";
+            };
+            reader.readAsDataURL(input.files[0]);
+        } else {
+            wrap.style.display = "none";
+            img.src = "";
+        }
+    }
+
+    function clearProblemImage() {
+        const input = document.getElementById("problem_image");
+        const wrap = document.getElementById("image-preview-wrap");
+        const img = document.getElementById("image-preview");
+        if (input) input.value = "";
+        if (img) img.src = "";
+        if (wrap) wrap.style.display = "none";
+    }
+</script>
+{% endblock %}

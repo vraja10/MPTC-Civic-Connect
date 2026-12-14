@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Login — MPTC Civic Connect{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+    <div class="card auth-card">
+        <div class="card-header text-center">
+            <h1>Portal Login</h1>
+            <p class="muted">Sign in as an MPTC Candidate or MPP Municipal Admin</p>
+        </div>
+
+        <div class="role-tabs">
+            <button type="button" class="role-tab {% if selected_role != 'admin' %}active{% endif %}" id="tab-candidate"
+                onclick="switchRole('candidate')">
+                MPTC Candidate Login
+            </button>
+            <button type="button" class="role-tab {% if selected_role == 'admin' %}active{% endif %}" id="tab-admin"
+                onclick="switchRole('admin')">
+                Admin Login
+            </button>
+        </div>
+
+        <form action="{{ url_for('login') }}" method="post" class="auth-form">
+            <input type="hidden" name="role" id="login-role" value="{{ selected_role or 'candidate' }}">
+
+            <div class="form-group">
+                <label for="identifier" id="identifier-label">
+                    {% if selected_role == 'admin' %}Admin Username or Email{% else %}Username, Email, or Candidate
+                    Number{% endif %}
+                </label>
+                <input type="text" id="identifier" name="identifier" placeholder="e.g. ramesh_mptc or MPTC-101"
+                    required>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" placeholder="Enter your password" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block btn-lg">Sign In</button>
+        </form>
+
+        <div class="auth-footer">
+            <p>New MPTC Candidate? <a href="{{ url_for('register_candidate') }}">Register Candidate Account</a></p>
+        </div>
+
+        <div class="demo-credentials-box">
+            <strong>Demo Accounts (Quick Fill):</strong>
+            <div class="demo-btn-row">
+                <button type="button" class="btn btn-outline btn-xs"
+                    onclick="fillDemo('candidate', 'ramesh_mptc', 'Candidate@123')">
+                    Candidate: Ramesh (MPTC-101)
+                </button>
+                <button type="button" class="btn btn-outline btn-xs"
+                    onclick="fillDemo('candidate', 'lakshmi_mptc', 'Candidate@123')">
+                    Candidate: Lakshmi (MPTC-102)
+                </button>
+                <button type="button" class="btn btn-outline btn-xs" onclick="fillDemo('admin', 'admin', 'Admin@123')">
+                    MPD Admin
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function switchRole(role) {
+        document.getElementById("login-role").value = role;
+        document.getElementById("tab-candidate").classList.toggle("active", role === "candidate");
+        document.getElementById("tab-admin").classList.toggle("active", role === "admin");
+        const label = document.getElementById("identifier-label");
+        const input = document.getElementById("identifier");
+        if (role === "admin") {
+            label.textContent = "Admin Username or Email";
+            input.placeholder = "e.g. admin";
+        } else {
+            label.textContent = "Username, Email, or Candidate Number";
+            input.placeholder = "e.g. ramesh_mptc or MPTC-101";
+        }
+    }
+
+    function fillDemo(role, user, pass) {
+        switchRole(role);
+        document.getElementById("identifier").value = user;
+        document.getElementById("password").value = pass;
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block title %}Candidate Dashboard — {{ candidate['full_name'] }}{% endblock %}
+
+{% block content %}
+<section class="candidate-banner card">
+    <div class="banner-left">
+        <div class="banner-badges">
+            <span class="pill-tag">MPTC Candidate Workspace</span>
+            <span class="cand-num-badge large">Candidate No: {{ candidate['candidate_number'] }}</span>
+        </div>
+        <h1>{{ candidate['full_name'] }}</h1>
+        <p class="muted">
+            <strong>Constituency:</strong> {{ candidate['constituency'] }} &bull;
+            <strong>Wards Covered:</strong> {{ candidate['wards_covered'] }}
+            {% if candidate['phone'] %} &bull; <strong>Phone:</strong> {{ candidate['phone'] }}{% endif %}
+            {% if candidate['party_or_affiliation'] %} &bull; <strong>Affiliation:</strong> {{ candidate['party_or_affiliation'] }}{% endif %}
+        </p>
+    </div>
+    <div class="banner-actions">
+        <a href="{{ url_for('candidate_export_csv', **filters) }}" class="btn btn-outline">Export CSV</a>
+        <a href="{{ url_for('index') }}" class="btn btn-primary">Public Intake Form</a>
+    </div>
+</section>
+
+<section class="kpi-grid">
+    <div class="kpi-card">
+        <span class="kpi-label">Total Area Issues</span>
+        <strong class="kpi-value">{{ analytics.total }}</strong>
+        <small class="muted">Across wards {{ candidate['wards_covered'] }}</small>
+    </div>
+    <div class="kpi-card kpi-pending">
+        <span class="kpi-label">Pending Action</span>
+        <strong class="kpi-value">{{ analytics.pending }}</strong>
+        <small class="muted">Awaiting field response</small>
+    </div>
+    <div class="kpi-card kpi-progress">
+        <span class="kpi-label">In Progress</span>
+        <strong class="kpi-value">{{ analytics.in_progress }}</strong>
+        <small class="muted">Active resolution</small>
+    </div>
+    <div class="kpi-card kpi-resolved">
+        <span class="kpi-label">Resolved</span>
+        <strong class="kpi-value">{{ analytics.resolved }}</strong>
+        <small class="muted">{{ analytics.resolution_rate }}% resolution rate</small>
+    </div>
+</section>
+
+<section class="insight-banner">
+    <div>
+        <strong>Priority Insight:</strong>
+        Highest issue volume is in <strong>{{ analytics.top_department }}</strong> ({{ analytics.top_department_count }} reports),
+        and the most active area is <strong>{{ analytics.top_ward }}</strong> ({{ analytics.top_ward_count }} reports).
+    </div>
+</section>
+
+<section class="charts-grid-3">
+    <div class="card">
+        <div class="card-header">
+            <h3>Issues by Department</h3>
+            <p class="muted">Department-wise citizen problems</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="candDeptChart" height="240"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3>Resolution Status</h3>
+            <p class="muted">Pending vs In Progress vs Resolved</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="candStatusChart" height="240"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3>Ward-wise Hotspots</h3>
+            <p class="muted">Top reporting wards in your constituency</p>
+        </div>
+        <div class="chart-box">
+            <canvas id="candWardChart" height="240"></canvas>
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header row-between">
+        <div>
+            <h3>Area Civic Issues ({{ issues|length }})</h3>
+            <p class="muted">Filter, inspect, and update status or field remarks for citizen reports</p>
+        </div>
+    </div>
+
+    <form action="{{ url_for('candidate_dashboard') }}" method="get" class="filter-bar">
+        <input type="text" name="q" value="{{ filters.q }}" placeholder="Search ref ID, road, title, citizen...">
+        <select name="department">
+            <option value="">All Departments</option>
+            {% for dept in departments %}
+                <option value="{{ dept }}" {% if filters.department == dept %}selected{% endif %}>{{ dept }}</option>
+            {% endfor %}
+        </select>
+        <select name="status">
+            <option value="">All Statuses</option>
+            {% for st in statuses %}
+                <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+        </select>
+        <input type="text" name="ward" value="{{ filters.ward }}" placeholder="Ward #">
+        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+        <a href="{{ url_for('candidate_dashboard') }}" class="btn btn-outline btn-sm">Reset</a>
+    </form>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ref &amp; Date</th>
+                    <th>Ward &amp; Road</th>
+                    <th>Department</th>
+                    <th>Problem Details</th>
+                    <th>Priority</th>
+                    <th>Update Status &amp; Remarks</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in issues %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('track_issue', ref=item['reference_id']) }}" class="ref-link">
+                                {{ item['reference_id'] }}
+                            </a>
+                            <br><small class="muted">{{ item['created_at'][:10] }}</small>
+                        </td>
+                        <td>
+                            <strong>Ward {{ item['ward_number'] }}</strong>
+                            <br><small>{{ item['road_number'] }}</small>
+                        </td>
+                        <td><span class="badge badge-dept">{{ item['department'] }}</span></td>
+                        <td class="issue-cell">
+                            <strong>{{ item['title'] }}</strong>
+                            <p class="muted small-desc">{{ item['description'] }}</p>
+                            {% if item['image_filename'] %}
+                                <div class="table-photo-wrap">
+                                    <a href="{{ url_for('uploaded_file', filename=item['image_filename']) }}" target="_blank" rel="noopener">
+                                        <img src="{{ url_for('uploaded_file', filename=item['image_filename']) }}" alt="Problem photo" class="issue-thumb">
+                                    </a>
+                                </div>
+                            {% endif %}
+                            <small class="muted">
+                                Citizen: {{ item['citizen_name'] }}
+                                {% if item['citizen_phone'] %} ({{ item['citizen_phone'] }}){% endif %}
+                            </small>
+                        </td>
+                        <td>
+                            <span class="badge badge-priority priority-{{ item['priority']|lower }}">{{ item['priority'] }}</span>
+                            <br><br>
+                            <span class="badge badge-status status-{{ item['status']|lower|replace(' ', '-') }}">{{ item['status'] }}</span>
+                        </td>
+                        <td class="action-cell">
+                            <form action="{{ url_for('candidate_update_issue', issue_id=item['id']) }}" method="post" class="row-update-form">
+                                <select name="status">
+                                    {% for st in statuses %}
+                                        <option value="{{ st }}" {% if item['status'] == st %}selected{% endif %}>{{ st }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="text" name="remarks" value="{{ item['remarks'] }}" placeholder="Action taken / remark...">
+                                <button type="submit" class="btn btn-secondary btn-xs">Save</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="text-center muted">No issues match the current filters.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const candDeptData = {
+        labels: {{ analytics.department_labels | tojson }},
+        values: {{ analytics.department_values | tojson }},
+        colors: {{ analytics.department_colors | tojson }}
+    };
+    const candStatusData = {
+        labels: {{ analytics.status_labels | tojson }},
+        values: {{ analytics.status_values | tojson }},
+        colors: ["#DA3925", "#FFFF00", "#2F5C2F"]
+    };
+    const candWardData = {
+        labels: {{ analytics.ward_labels | tojson }},
+        values: {{ analytics.ward_values | tojson }},
+        colors: "#2F5C2F"
+    };
+
+    window.addEventListener("DOMContentLoaded", () => {
+        renderBarChart("candDeptChart", candDeptData, { horizontal: true });
+        renderDonutChart("candStatusChart", candStatusData);
+        renderBarChart("candWardChart", candWardData, { horizontal: false });
+    });
+</script>
+{% endblock %}

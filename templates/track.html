@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Track Civic Issue — MPTC Civic Connect{% endblock %}
+
+{% block content %}
+<section class="page-head">
+    <div>
+        <h1>Track Reported Issue</h1>
+        <p class="muted">Enter your Reference ID (e.g., <code>MPTC-2026-0001</code>) to check live status and official remarks.</p>
+    </div>
+    <a href="{{ url_for('index') }}" class="btn btn-primary">+ Report New Issue</a>
+</section>
+
+<div class="card track-search-card">
+    <form action="{{ url_for('track_issue') }}" method="get" class="track-search-form">
+        <input type="text" name="ref" value="{{ ref }}" placeholder="Enter Reference ID (e.g. MPTC-2026-0001)" required>
+        <button type="submit" class="btn btn-primary">Search Status</button>
+    </form>
+</div>
+
+{% if issue %}
+<div class="card ticket-detail-card">
+    <div class="ticket-header">
+        <div>
+            <span class="ref-code">{{ issue['reference_id'] }}</span>
+            <h2>{{ issue['title'] }}</h2>
+        </div>
+        <div class="ticket-badges">
+            <span class="badge badge-dept">{{ issue['department'] }}</span>
+            <span class="badge badge-priority priority-{{ issue['priority']|lower }}">{{ issue['priority'] }}</span>
+            <span class="badge badge-status status-{{ issue['status']|lower|replace(' ', '-') }}">{{ issue['status'] }}</span>
+        </div>
+    </div>
+
+    <div class="ticket-grid">
+        <div>
+            <h4>Location &amp; Description</h4>
+            <p><strong>Ward Number:</strong> Ward {{ issue['ward_number'] }}</p>
+            <p><strong>Road Number:</strong> {{ issue['road_number'] }}</p>
+            <p><strong>Submitted By:</strong> {{ issue['citizen_name'] }}</p>
+            <p><strong>Reported On:</strong> {{ issue['created_at'] }} UTC</p>
+            <div class="issue-desc-box">{{ issue['description'] }}</div>
+
+            {% if issue['image_filename'] %}
+                <div class="issue-photo-box">
+                    <strong>Uploaded Problem Photo:</strong>
+                    <a href="{{ url_for('uploaded_file', filename=issue['image_filename']) }}" target="_blank" rel="noopener">
+                        <img src="{{ url_for('uploaded_file', filename=issue['image_filename']) }}" alt="Reported problem photo" class="issue-photo-lg">
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+        <div>
+            <h4>Ward Routing &amp; Action Taken</h4>
+            <div class="candidate-spotlight">
+                {% if issue['candidate_id'] %}
+                    <strong>Routed to Ward {{ issue['ward_number'] }} MPTC Desk</strong>
+                    <p class="muted">{{ issue['candidate_constituency'] or 'Assigned Ward Constituency' }}</p>
+                {% else %}
+                    <strong>Queued at Municipal Admin Desk</strong>
+                    <p class="muted">Awaiting ward representative assignment.</p>
+                {% endif %}
+            </div>
+
+            <div class="remarks-box">
+                <strong>Official Remarks:</strong>
+                <p>{{ issue['remarks'] if issue['remarks'] else 'No remarks added yet. Your ward team will review shortly.' }}</p>
+                <small class="muted">Last updated: {{ issue['updated_at'] }} UTC</small>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h3>Recent Community Issues</h3>
+        <p class="muted">Click any Reference ID to view full progress details</p>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Reference ID</th>
+                    <th>Ward / Road</th>
+                    <th>Department</th>
+                    <th>Issue</th>
+                    <th>Photo</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in recent_issues %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('track_issue', ref=item['reference_id']) }}" class="ref-link">
+                                {{ item['reference_id'] }}
+                            </a>
+                        </td>
+                        <td>Ward {{ item['ward_number'] }}<br><small class="muted">{{ item['road_number'] }}</small></td>
+                        <td><span class="badge badge-dept">{{ item['department'] }}</span></td>
+                        <td>{{ item['title'] }}</td>
+                        <td>
+                            {% if item['image_filename'] %}
+                                <a href="{{ url_for('uploaded_file', filename=item['image_filename']) }}" target="_blank" rel="noopener">
+                                    <img src="{{ url_for('uploaded_file', filename=item['image_filename']) }}" alt="Problem photo" class="issue-thumb">
+                                </a>
+                            {% else %}
+                                <span class="muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td><span class="badge badge-status status-{{ item['status']|lower|replace(' ', '-') }}">{{ item['status'] }}</span></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="muted text-center">No issues reported yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
